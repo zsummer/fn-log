@@ -92,8 +92,29 @@
 #endif
 
 
+#if defined(__GNUC__) || defined(__clang__)
+#define FN_LOG_LIKELY(x)   __builtin_expect(!!(x), 1)
+#define FN_LOG_UNLIKELY(x) __builtin_expect(!!(x), 0)
+#else
+#define FN_LOG_LIKELY(x)   (x)
+#define FN_LOG_UNLIKELY(x) (x)
+#endif
+
+
 namespace FNLog
 {
+
+#ifndef FN_LOG_TRANSIT_BUFFER_SIZE
+#define FN_LOG_TRANSIT_BUFFER_SIZE (256*1024)
+#endif
+
+    enum WriteMode
+    {
+        WRITE_TRANS = 0,  // 写入transit buffer（默认）
+        WRITE_DIRECT,     // flush transit + 直接写
+        WRITE_FLUSH,      // flush transit + 直接写 + fflush
+    };
+
     static const int CHUNK_SIZE = 128;
     class FileHandler
     {
@@ -103,7 +124,7 @@ namespace FNLog
         inline bool is_open();
         inline long open(const char* path, const char* mod, struct stat& file_stat);
         inline void close();
-        inline void write(const char* data, size_t len);
+        inline void write(const char* data, size_t len, WriteMode mode = WRITE_TRANS);
         inline void flush();
 
         inline std::string read_line();
@@ -118,9 +139,15 @@ namespace FNLog
         static inline struct tm time_to_tm(time_t t);
 
         static inline bool rollback(const std::string& path, int depth, int max_depth);
+
+    private:
+        inline void flush_transit();
+
     public:
         char chunk_1_[128];
         FILE* file_;
+        char transit_buf_[FN_LOG_TRANSIT_BUFFER_SIZE];
+        int transit_len_;
     };
 
 
@@ -151,11 +178,28 @@ namespace FNLog
         }
         return -2;
     }
+
+    void FileHandler::flush_transit()
+    {
+        if (file_ && transit_len_ > 0)
+        {
+            if (fwrite(transit_buf_, 1, transit_len_, file_) != (size_t)transit_len_)
+            {
+                transit_len_ = 0;
+                fclose(file_);
+                file_ = nullptr;
+                return;
+            }
+            transit_len_ = 0;
+        }
+    }
+
     void FileHandler::close()
     {
         if (file_ != nullptr)
         {
-#if !defined(__APPLE__) && !defined(WIN32) 
+            flush_transit();
+#if !defined(__APPLE__) && !defined(WIN32)
             if (file_ != nullptr)
             {
                 int fd = fileno(file_);
@@ -173,6 +217,7 @@ namespace FNLog
     {
         file_ = nullptr;
         chunk_1_[0] = '\0';
+        transit_len_ = 0;
     }
     FileHandler::~FileHandler()
     {
@@ -184,20 +229,45 @@ namespace FNLog
         return file_ != nullptr;
     }
 
-    void FileHandler::write(const char* data, size_t len)
+    void FileHandler::write(const char* data, size_t len, WriteMode mode)
     {
         if (file_ && len > 0)
         {
-            if (fwrite(data, 1, len, file_) != len)
+            if (mode != WRITE_TRANS)
             {
-                close();
+                flush_transit();
+                if (fwrite(data, 1, len, file_) != len)
+                {
+                    close();
+                    return;
+                }
+                if (mode == WRITE_FLUSH)
+                {
+                    fflush(file_);
+                }
+                return;
             }
+            if (transit_len_ + (int)len > FN_LOG_TRANSIT_BUFFER_SIZE)
+            {
+                flush_transit();
+            }
+            if ((int)len >= FN_LOG_TRANSIT_BUFFER_SIZE)
+            {
+                if (fwrite(data, 1, len, file_) != len)
+                {
+                    close();
+                }
+                return;
+            }
+            memcpy(transit_buf_ + transit_len_, data, len);
+            transit_len_ += (int)len;
         }
     }
     void FileHandler::flush()
     {
         if (file_)
         {
+            flush_transit();
             fflush(file_);
         }
     }
@@ -637,6 +707,17 @@ public:
 #endif
 
 
+#ifndef FN_LOG_BACKEND_SPIN_COUNT
+#define FN_LOG_BACKEND_SPIN_COUNT 800
+#endif
+
+#ifndef FN_LOG_BACKEND_YIELD_COUNT
+#define FN_LOG_BACKEND_YIELD_COUNT 5000
+#endif
+
+#ifndef FN_LOG_BACKEND_SLEEP_US
+#define FN_LOG_BACKEND_SLEEP_US 1000
+#endif
 
 
 #define FN_LOG_CPU_COST_STAT
@@ -881,6 +962,7 @@ namespace FNLog
         int virtual_device_id_;
         int device_size_;
         unsigned int channel_state_;
+        int min_priority_;  
         ConfigFields config_fields_;
         Device devices_[MAX_DEVICE_SIZE];
 
@@ -3053,6 +3135,30 @@ namespace FNLog
 #pragma GCC diagnostic ignored "-Wclass-memaccess"
 #endif
     
+
+    inline void UpdateChannelMinPriority(Channel& channel)
+    {
+        int min_pri = PRIORITY_MAX;
+        for (int i = 0; i < channel.device_size_; i++)
+        {
+            Device& device = channel.devices_[i];
+            if (!AtomicLoadC(device, DEVICE_CFG_ABLE))
+            {
+                continue;
+            }
+            if (device.in_type_ != DEVICE_IN_NULL)
+            {
+                continue;
+            }
+            int dev_pri = (int)AtomicLoadC(device, DEVICE_CFG_PRIORITY);
+            if (dev_pri < min_pri)
+            {
+                min_pri = dev_pri;
+            }
+        }
+        channel.min_priority_ = min_pri;
+    }
+
     inline void ResetSHMLogger(SHMLogger& shm)
     {
         shm.shm_id_ = 0;
@@ -3269,6 +3375,12 @@ namespace FNLog
         }
         memcpy(&logger.shm_->channels_, &ls->channels_, sizeof(logger.shm_->channels_));
 
+
+        for (int i = 0; i < logger.shm_->channel_size_; i++)
+        {
+            UpdateChannelMinPriority(logger.shm_->channels_[i]);
+        }
+
         if (logger.shm_->channel_size_ > Logger::MAX_CHANNEL_SIZE || logger.shm_->channel_size_ <= 0)
         {
             printf("InitFromYMAL channel size:%d out channel max%d. \n", logger.shm_->channel_size_, Logger::MAX_CHANNEL_SIZE);
@@ -3412,6 +3524,8 @@ namespace FNLog
             
         }
         AtomicIncChannelLog(dst_chl, CHANNEL_LOG_HOTUPDATE_CHANGE, 1);
+
+        UpdateChannelMinPriority(dst_chl);
         return 0;
     }
 
@@ -3782,7 +3896,16 @@ namespace FNLog
         {
             return;
         }
-        writer.write(log.content_, log.content_len_);
+#if defined(FN_LOG_OPEN_TRANSIT_BUFFER)
+        WriteMode wm = (channel.channel_type_ == CHANNEL_ASYNC) ? WRITE_TRANS : WRITE_DIRECT;
+#else
+        WriteMode wm = WRITE_DIRECT;
+#endif
+        if (log.priority_ >= PRIORITY_ALARM)
+        {
+            wm = WRITE_FLUSH;
+        }
+        writer.write(log.content_, log.content_len_, wm);
         AtomicIncDeviceLog(channel, device_id, DEVICE_LOG_TOTAL_WRITE_LINE, 1);
         AtomicIncDeviceLog(channel, device_id, DEVICE_LOG_TOTAL_WRITE_BYTE, log.content_len_);
         AtomicIncDeviceLog(channel, device_id, DEVICE_LOG_CUR_FILE_SIZE, log.content_len_);
@@ -4074,6 +4197,7 @@ namespace FNLog
     {
         Channel& channel = logger.shm_->channels_[channel_id];
         RingBuffer& ring_buffer = logger.shm_->ring_buffers_[channel_id];
+        int backoff_count = 0; 
         do
         {
             int flush_count = 0;
@@ -4231,7 +4355,23 @@ namespace FNLog
             HotUpdateLogger(logger, channel.channel_id_);
             if (channel.channel_type_ == CHANNEL_ASYNC && empty_tick)
             {
-                std::this_thread::sleep_for(std::chrono::milliseconds(FN_LOG_MAX_ASYNC_SLEEP_MS));
+                backoff_count++;
+                if (FN_LOG_BACKEND_SPIN_COUNT > 0 && backoff_count <= FN_LOG_BACKEND_SPIN_COUNT)
+                {
+                    // busy-spin  
+                }
+                else if (FN_LOG_BACKEND_YIELD_COUNT > 0 && backoff_count <= FN_LOG_BACKEND_SPIN_COUNT + FN_LOG_BACKEND_YIELD_COUNT)
+                {
+                    std::this_thread::yield();
+                }
+                else
+                {
+                    std::this_thread::sleep_for(std::chrono::microseconds(FN_LOG_BACKEND_SLEEP_US));
+                }
+            }
+            else
+            {
+                backoff_count = 0;
             }
             
         } while (channel.channel_type_ == CHANNEL_ASYNC 
@@ -4302,16 +4442,16 @@ namespace FNLog
 #endif
     inline bool BlockInput(Logger& logger, int channel_id, int priority, int category, long long identify)
     {
-        if (logger.shm_ == NULL || channel_id >= logger.shm_->channel_size_ || channel_id < 0)
+        if (FN_LOG_UNLIKELY(logger.shm_ == NULL || channel_id >= logger.shm_->channel_size_ || channel_id < 0))
         {
             return true;
         }
-        if (logger.logger_state_ != LOGGER_STATE_RUNNING)
+        if (FN_LOG_UNLIKELY(logger.logger_state_ != LOGGER_STATE_RUNNING))
         {
             return true;
         }
         Channel& channel = logger.shm_->channels_[channel_id];
-        if (channel.channel_state_ != CHANNEL_STATE_RUNNING)
+        if (FN_LOG_UNLIKELY(channel.channel_state_ != CHANNEL_STATE_RUNNING))
         {
             return true;
         }
@@ -4319,7 +4459,12 @@ namespace FNLog
         {
             return true;
         }
-        if (priority >= PRIORITY_MAX)
+
+        if (priority < channel.min_priority_)
+        {
+            return true;
+        }
+        if (FN_LOG_UNLIKELY(priority >= PRIORITY_MAX))
         {
             static_assert(PRIORITY_MAX == PRIORITY_FATAL + 1, "safety priority to record channel log CHANNEL_LOG_PRIORITY");
             priority = PRIORITY_FATAL;
@@ -4366,12 +4511,10 @@ namespace FNLog
             }
             long long field_begin_category = fields[FNLog::DEVICE_CFG_CATEGORY].load(std::memory_order_relaxed);
             long long field_category_count = fields[FNLog::DEVICE_CFG_CATEGORY_EXTEND].load(std::memory_order_relaxed);
-            unsigned long long field_category_mask = (unsigned long long)fields[FNLog::DEVICE_CFG_CATEGORY_MASK].load(std::memory_order_relaxed);
             long long field_begin_identify = fields[FNLog::DEVICE_CFG_IDENTIFY].load(std::memory_order_relaxed);
             long long field_identify_count = fields[FNLog::DEVICE_CFG_IDENTIFY_EXTEND].load(std::memory_order_relaxed);
-            unsigned long long field_identify_mask = (unsigned long long)fields[FNLog::DEVICE_CFG_IDENTIFY_MASK].load(std::memory_order_relaxed);
 
-
+ 
             if (field_category_count > 0 && (category < field_begin_category || category >= field_begin_category + field_category_count))
             {
                 continue;
@@ -4380,13 +4523,21 @@ namespace FNLog
             {
                 continue;
             }
-            if (field_category_mask &&  (field_category_mask & ((1ULL) << (unsigned int)category)) == 0)
+            if (field_category_count > 0)
             {
-                continue;
+                unsigned long long field_category_mask = (unsigned long long)fields[FNLog::DEVICE_CFG_CATEGORY_MASK].load(std::memory_order_relaxed);
+                if (field_category_mask && (field_category_mask & ((1ULL) << (unsigned int)category)) == 0)
+                {
+                    continue;
+                }
             }
-            if (field_identify_mask &&  (field_identify_mask & ((1ULL) << (unsigned int)identify)) == 0)
+            if (field_identify_count > 0)
             {
-                continue;
+                unsigned long long field_identify_mask = (unsigned long long)fields[FNLog::DEVICE_CFG_IDENTIFY_MASK].load(std::memory_order_relaxed);
+                if (field_identify_mask && (field_identify_mask & ((1ULL) << (unsigned int)identify)) == 0)
+                {
+                    continue;
+                }
             }
             need_write = true;
             break;
