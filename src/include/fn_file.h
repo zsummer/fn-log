@@ -106,9 +106,9 @@ namespace FNLog
 
     enum WriteMode
     {
-        WRITE_TRANS = 0,  // Ð´Èëtransit buffer£¨Ä¬ÈÏ£©
-        WRITE_DIRECT,     // flush transit + Ö±½ÓÐ´
-        WRITE_FLUSH,      // flush transit + Ö±½ÓÐ´ + fflush
+        WRITE_TRANS = 0,  // å†™å…¥transit bufferï¼ˆé»˜è®¤ï¼‰
+        WRITE_DIRECT,     // flush transit + ç›´æŽ¥å†™
+        WRITE_FLUSH,      // flush transit + ç›´æŽ¥å†™ + fflush
     };
 
     static const int CHUNK_SIZE = 128;
