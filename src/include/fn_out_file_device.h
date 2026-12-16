@@ -331,7 +331,15 @@ namespace FNLog
         {
             return;
         }
-        WriteMode wm = (log.priority_ >= PRIORITY_ALARM) ? WRITE_FLUSH : WRITE_TRANS;
+#if defined(FN_LOG_OPEN_TRANSIT_BUFFER)
+        WriteMode wm = (channel.channel_type_ == CHANNEL_ASYNC) ? WRITE_TRANS : WRITE_DIRECT;
+#else
+        WriteMode wm = WRITE_DIRECT;
+#endif
+        if (log.priority_ >= PRIORITY_ALARM)
+        {
+            wm = WRITE_FLUSH;
+        }
         writer.write(log.content_, log.content_len_, wm);
         AtomicIncDeviceLog(channel, device_id, DEVICE_LOG_TOTAL_WRITE_LINE, 1);
         AtomicIncDeviceLog(channel, device_id, DEVICE_LOG_TOTAL_WRITE_BYTE, log.content_len_);
