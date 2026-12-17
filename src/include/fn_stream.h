@@ -35,7 +35,7 @@ namespace FNLog
     {
         LogBinText(const void* bin, int len) { text_bin = bin; bin_len = len; }
         template<class T>
-        LogBinText(const T& t) { text_bin = &t; bin_len = sizeof(T); }
+        explicit LogBinText(const T& t) { text_bin = &t; bin_len = sizeof(T); }
         const void* text_bin;
         int bin_len;
     };
@@ -44,7 +44,7 @@ namespace FNLog
     {
         LogHexText(const void* bin, int len) { text_bin = bin; bin_len = len; }
         template<class T>
-        LogHexText(const T& t) { text_bin = &t; bin_len = sizeof(T); }
+        explicit LogHexText(const T& t) { text_bin = &t; bin_len = sizeof(T); }
         const void* text_bin;
         int bin_len;
     };
