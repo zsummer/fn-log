@@ -214,7 +214,7 @@ int main(int argc, char* argv[])
     FNLog::FileHandler::remove_file(rollback_file + ".1");
     FNLog::FileHandler::remove_file(rollback_file + ".2");
 
-    //Ö»¹öÒ»¸ö  
+    //åªæ»šä¸€ä¸ª
     int ret = FNLog::FastStartDefaultLogger(rollback1);
     FNLOG_ASSERT(ret == 0, "");
     FNLOG_ASSERT(!FNLog::FileHandler::is_file(rollback_file), "");
@@ -239,7 +239,7 @@ int main(int argc, char* argv[])
 
 
 
-    //²ĞÁôÈÕÖ¾Ğ´ÂúÔØ»Ø¹ö 
+    //æ®‹ç•™æ—¥å¿—å†™æ»¡è½½å›æ»š
     FNLog::StopLogger(FNLog::GetDefaultLogger());
     FNLog::FileHandler::remove_file(rollback_file);
     FNLog::FileHandler::remove_file(rollback_file + ".1");
@@ -265,7 +265,7 @@ int main(int argc, char* argv[])
     FNLOG_ASSERT(!FNLog::FileHandler::is_file(rollback_file + ".2"), "");
 
 
-    //²ĞÁôÈÕÖ¾Ğ´ÂúÔØ»Ø¹ö 
+    //æ®‹ç•™æ—¥å¿—å†™æ»¡è½½å›æ»š
     FNLog::StopLogger(FNLog::GetDefaultLogger());
     FNLog::FileHandler::remove_file(rollback_file);
     FNLog::FileHandler::remove_file(rollback_file + ".1");
