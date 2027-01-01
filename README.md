@@ -245,37 +245,37 @@ cd ../bin
 
 - [x] category_wmask
   > option: number  
-  > defualt: 
+  > default: 
   > desc: white list for category, a bitmap by u64.  
 - [x] category_bmask
   > option: number  
-  > defualt: 
+  > default: 
   > desc: sugar for 'category_mask'  black list; 
 
 - [x] category_wlist
   > option:   list format "1,23,44,1"   
-  > defualt: 
+  > default: 
   > desc: sugar for 'category_mask'  white list;        
 - [x] category_blist
   > option:   
-  > defualt: 
+  > default: 
   > desc: sugar for 'category_mask'  black list;      
    
 - [x] identify_wmask
   > option: number  
-  > defualt: 
+  > default: 
   > desc: white list for identify, a bitmap by u64.  
 - [x] identify_bmask
   > option: number  
-  > defualt: 
+  > default: 
   > desc: sugar for 'identify_mask'  black list; 
 - [x] identify_wlist
   > option:   list format "1,23,44,1"   
-  > defualt: 
+  > default: 
   > desc: sugar for 'identify_mask'  white list;        
 - [x] identify_blist
   > option:   
-  > defualt: 
+  > default: 
   > desc: sugar for 'identify_mask'  black list;        
 
 ### Device Option: (channel.device.)  
@@ -302,19 +302,19 @@ cd ../bin
 
 - [x] category_wmask
   > option: number  
-  > defualt: 
+  > default: 
   > desc: white list for category, a bitmap by u64.  
 - [x] category_bmask
   > option: number  
-  > defualt: 
+  > default: 
   > desc: sugar for 'category_mask'  black list; 
 - [x] category_wlist
   > option:   list format "1,23,44,1"   
-  > defualt: 
+  > default: 
   > desc: sugar for 'category_mask'  white list;        
 - [x] category_blist
   > option:   
-  > defualt: 
+  > default: 
   > desc: sugar for 'category_mask'  black list;        
 
 - [x] identify
@@ -325,19 +325,19 @@ cd ../bin
 
 - [x] identify_wmask
   > option: number  
-  > defualt: 
+  > default: 
   > desc: white list for identify, a bitmap by u64.  
 - [x] identify_bmask
   > option: number  
-  > defualt: 
+  > default: 
   > desc: sugar for 'identify_mask'  black list; 
 - [x] identify_wlist
   > option:   list format "1,23,44,1"   
-  > defualt: 
+  > default: 
   > desc: sugar for 'identify_mask'  white list;        
 - [x] identify_blist
   > option:   
-  > defualt: 
+  > default: 
   > desc: sugar for 'identify_mask'  black list;        
 
 
